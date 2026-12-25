@@ -1,9 +1,11 @@
 """自动化测试：覆盖生态模型、环境、遗传和数据导出等核心行为。"""
 import csv
+import math
 import tempfile
 import unittest
 from pathlib import Path
 
+from data_logger import DEFAULT_CSV
 from ecosystem import Ecosystem
 from environment import Environment
 from organisms import Organism
@@ -107,6 +109,53 @@ class EcosystemTests(unittest.TestCase):
             self.assertEqual(len(rows), 2)  # 初始记录 + 第10 tick记录
             self.assertEqual(rows[-1]["tick"], "10")
             self.assertIn("total_animals", rows[-1])
+
+
+class WrapAroundTests(unittest.TestCase):
+    """地图左右、上下相连：移动会穿过边界，感知和距离也必须一致。"""
+
+    def make(self, *organisms):
+        eco = Ecosystem(seed=1, params={"swift": 0, "tolerant": 0, "predator": 0,
+                                        "plants": 0, "regrow": 0})
+        eco.organisms = list(organisms)
+        return eco
+
+    def test_predator_sees_prey_across_edge(self):
+        for hunter_pos, prey_pos in (((49.9, 25), (0.1, 25)), ((25, 0.1), (25, 49.9))):
+            with self.subTest(hunter=hunter_pos):
+                hunter = Organism("predator", *hunter_pos, 135, 82, 55, 38)
+                prey = Organism("tolerant", *prey_pos, 120, 43, 86, 58)
+                eco = self.make(hunter, prey)
+                self.assertIs(eco._nearest_prey(hunter, set()), prey)
+                self.assertAlmostEqual(eco._distance(hunter, prey_pos), 0.2)
+
+    def test_herbivore_walks_across_edge_to_plant(self):
+        # 初始朝右、植物在左侧（跨边界），必须主动转向才能吃到。
+        swift = Organism("swift", 2, 25, 120, 78, 48, 48, heading=0.0)
+        eco = self.make(swift)
+        eco.environment.plants = {(48, 25)}
+        for _ in range(60):
+            eco.step()
+        self.assertEqual(eco.environment.plants, set())
+
+    def test_prey_flees_away_from_predator_across_edge(self):
+        # 初始朝左、正对着边界另一侧的捕食者，应掉头远离。
+        prey = Organism("swift", 1, 25, 120, 78, 48, 48, heading=math.pi)
+        hunter = Organism("predator", 48, 25, 135, 5, 55, 38, hunt_cooldown=99)
+        eco = self.make(prey, hunter)
+        for _ in range(15):
+            eco.step()
+        self.assertGreater(prey.x, 1)
+        self.assertLess(prey.x, 25)  # 没有穿过左边界撞向捕食者
+
+    def test_distance_inside_map_is_unchanged(self):
+        organism = Organism("swift", 10, 10, 120, 78, 48, 48)
+        self.assertAlmostEqual(self.make()._distance(organism, (13, 14)), 5)
+
+
+class ExportPathTests(unittest.TestCase):
+    def test_default_export_path_does_not_depend_on_working_directory(self):
+        self.assertEqual(DEFAULT_CSV, Path(__file__).resolve().parent / "data" / "simulation.csv")
 
 
 if __name__ == "__main__":

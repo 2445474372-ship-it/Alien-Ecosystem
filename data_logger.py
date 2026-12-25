@@ -1,6 +1,9 @@
 import csv
 from pathlib import Path
 
+# 相对项目目录定位，从别的目录启动时也导出到同一位置。
+DEFAULT_CSV = Path(__file__).resolve().parent / "data" / "simulation.csv"
+
 class DataLogger:
     def __init__(self):
         self.rows = []
@@ -16,7 +19,7 @@ class DataLogger:
             "mean_tolerance": round(mean_tolerance, 2),
         })
 
-    def export_csv(self, path="data/simulation.csv"):
+    def export_csv(self, path=DEFAULT_CSV):
         target = Path(path)
         target.parent.mkdir(parents=True, exist_ok=True)
         fields = ["tick", "swift", "tolerant", "predator",

@@ -41,10 +41,11 @@ def slider_value(key, x):
     value = item[2] + ratio * (item[3] - item[2])
     return round(value) if key in ("plants", "swift", "tolerant", "predator", "temperature", "water", "mutation") else round(value, 1)
 
-def draw_interface(screen, eco, paused, speed, font, small, params):
+def draw_interface(screen, eco, paused, speed, font, small, params, message=""):
     screen.fill(BG)
     label(screen, "外星生态系统与生物演化模拟器", 25, 17, font)
     label(screen, f"Tick: {eco.tick}", 620, 23, small)
+    label(screen, message, 750, 23, small, (190, 220, 255))
     map_rect = pygame.Rect(25, 60, 700, 720)
     pygame.draw.rect(screen, (22, 34, 39), map_rect, border_radius=8)
     cell_w, cell_h = map_rect.width / eco.width, map_rect.height / eco.height
