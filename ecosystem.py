@@ -41,18 +41,37 @@ class Ecosystem:
         c = Counter(o.species for o in self.organisms)
         return {k: c.get(k, 0) for k in SPECIES}
 
+    def _delta(self, from_x, from_y, to_x, to_y):
+        """从起点指向终点的最短位移。地图左右、上下相连，跨边界可能更近。"""
+        dx = (to_x - from_x + self.width / 2) % self.width - self.width / 2
+        dy = (to_y - from_y + self.height / 2) % self.height - self.height / 2
+        return dx, dy
+
     def _distance(self, a, b):
-        return math.hypot(a.x - b[0], a.y - b[1])
+        return math.hypot(*self._delta(a.x, a.y, b[0], b[1]))
 
     def _nearest_plant(self, organism, radius=7):
-        candidates = [p for p in self.environment.plants if self._distance(organism, p) <= radius]
-        return min(candidates, key=lambda p: self._distance(organism, p)) if candidates else None
+        # 每 tick 每只草食生物都要扫描全部植物，是最耗时的部分，因此展开计算并提前跳过远处植物。
+        x, y, width, height = organism.x, organism.y, self.width, self.height
+        half_w, half_h = width / 2, height / 2
+        nearest, best = None, radius
+        for plant in self.environment.plants:
+            dx = abs(x - plant[0])
+            if dx > half_w: dx = width - dx
+            if dx > best: continue
+            dy = abs(y - plant[1])
+            if dy > half_h: dy = height - dy
+            if dy > best: continue
+            distance = math.hypot(dx, dy)
+            if distance < best or (nearest is None and distance <= best):
+                nearest, best = plant, distance
+        return nearest
 
     def _nearest_prey(self, predator, dead_ids, radius=10):
         prey = [o for o in self.organisms if id(o) not in dead_ids and o is not predator
                 and o.species in ("swift", "tolerant")
-                and math.hypot(o.x-predator.x, o.y-predator.y) <= radius]
-        return min(prey, key=lambda o: math.hypot(o.x-predator.x, o.y-predator.y)) if prey else None
+                and self._distance(predator, (o.x, o.y)) <= radius]
+        return min(prey, key=lambda o: self._distance(predator, (o.x, o.y))) if prey else None
 
     def _steer_toward(self, organism, desired_angle, max_turn=0.20):
         """平滑转向：每个 tick 只允许小幅改变朝向。"""
@@ -61,7 +80,7 @@ class Ecosystem:
         organism.heading = (organism.heading + difference) % math.tau
 
     def _move_toward(self, organism, target):
-        dx, dy = target[0] - organism.x, target[1] - organism.y
+        dx, dy = self._delta(organism.x, organism.y, target[0], target[1])
         distance = math.hypot(dx, dy)
         if distance > 0:
             self._steer_toward(organism, math.atan2(dy, dx), max_turn=0.24)
@@ -120,7 +139,7 @@ class Ecosystem:
             if organism.is_predator:
                 prey = self._nearest_prey(organism, dead_ids)
                 if prey:
-                    distance = math.hypot(prey.x-organism.x, prey.y-organism.y)
+                    distance = self._distance(organism, (prey.x, prey.y))
                     if distance < 1.6 and organism.hunt_cooldown == 0 and random.random() < (0.38 if prey.species == "swift" else 0.22):
                         organism.energy = min(190, organism.energy + 68)
                         dead_ids.add(id(prey))
@@ -134,11 +153,10 @@ class Ecosystem:
                 # 先检查捕食者；即使附近没有植物，也会优先逃跑。
                 hunters = [p for p in self.organisms if p.species == "predator"
                            and id(p) not in dead_ids
-                           and math.hypot(p.x-organism.x, p.y-organism.y) < 6]
+                           and self._distance(organism, (p.x, p.y)) < 6]
                 if hunters:
-                    hunter = min(hunters, key=lambda p: math.hypot(p.x-organism.x, p.y-organism.y))
-                    dx, dy = organism.x-hunter.x, organism.y-hunter.y
-                    d = max(0.001, math.hypot(dx, dy))
+                    hunter = min(hunters, key=lambda p: self._distance(organism, (p.x, p.y)))
+                    dx, dy = self._delta(hunter.x, hunter.y, organism.x, organism.y)
                     escape_speed = (0.58 if organism.species == "swift" else 0.72) * MOVEMENT_SCALE
                     self._steer_toward(organism, math.atan2(dy, dx), max_turn=0.38)
                     organism.x = (organism.x + math.cos(organism.heading)*escape_speed) % self.width
